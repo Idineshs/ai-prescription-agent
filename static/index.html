@@ -1,0 +1,431 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>ClinicalRx — Database-Grounded Prescription Agent</title>
+  <style>
+    :root {
+      --bg: #f4f6f9;
+      --surface: #ffffff;
+      --border: #d8dee9;
+      --text: #1e293b;
+      --muted: #64748b;
+      --primary: #0f4c81;
+      --primary-hover: #0a365c;
+      --success-bg: #ecfdf5;
+      --success-border: #10b981;
+      --success-text: #065f46;
+      --danger-bg: #fef2f2;
+      --danger-border: #ef4444;
+      --danger-text: #991b1b;
+      --warn-bg: #fffbeb;
+      --warn-text: #92400e;
+    }
+
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Georgia, serif;
+      background-color: var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+    }
+
+    header {
+      background-color: var(--primary);
+      color: #ffffff;
+      padding: 1rem 2rem;
+      border-bottom: 3px solid #082f52;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+    }
+    header h1 { font-size: 1.35rem; font-weight: 600; letter-spacing: 0.3px; }
+    header span { font-size: 0.85rem; opacity: 0.9; }
+
+    .container {
+      max-width: 1200px;
+      margin: 1.5rem auto;
+      padding: 0 1.25rem;
+      display: grid;
+      grid-template-columns: 1fr 1.15fr;
+      gap: 1.5rem;
+    }
+
+    @media (max-width: 900px) {
+      .container { grid-template-columns: 1fr; }
+    }
+
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: 6px;
+      padding: 1.25rem 1.5rem;
+      box-shadow: 0 1px 3px rgba(0, 0, 0, 0.04);
+      margin-bottom: 1.5rem;
+    }
+
+    .card h2 {
+      font-size: 1.05rem;
+      color: var(--primary);
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 0.5rem;
+      margin-bottom: 1rem;
+      text-transform: uppercase;
+      letter-spacing: 0.5px;
+    }
+
+    label {
+      display: block;
+      font-size: 0.85rem;
+      font-weight: 600;
+      margin-bottom: 0.35rem;
+      color: var(--text);
+    }
+
+    input[type="text"], textarea, select {
+      width: 100%;
+      padding: 0.6rem 0.75rem;
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      font-size: 0.95rem;
+      font-family: inherit;
+      margin-bottom: 1rem;
+      background: #fff;
+    }
+
+    input:focus, textarea:focus, select:focus {
+      outline: none;
+      border-color: var(--primary);
+      box-shadow: 0 0 0 2px rgba(15, 76, 129, 0.15);
+    }
+
+    button {
+      background: var(--primary);
+      color: #fff;
+      border: none;
+      padding: 0.65rem 1.2rem;
+      font-size: 0.92rem;
+      font-weight: 600;
+      border-radius: 4px;
+      cursor: pointer;
+      transition: background 0.15s ease;
+    }
+    button:hover { background: var(--primary-hover); }
+    button:disabled { opacity: 0.6; cursor: not-allowed; }
+
+    .btn-success { background: #059669; }
+    .btn-success:hover { background: #047857; }
+
+    .hint {
+      font-size: 0.8rem;
+      color: var(--muted);
+      margin-top: -0.65rem;
+      margin-bottom: 1rem;
+    }
+
+    .draft-box {
+      border-radius: 5px;
+      padding: 1rem;
+      margin-top: 1rem;
+      border: 1px solid var(--border);
+      display: none;
+    }
+    .draft-valid {
+      background: var(--success-bg);
+      border-color: var(--success-border);
+      color: var(--success-text);
+    }
+    .draft-invalid {
+      background: var(--danger-bg);
+      border-color: var(--danger-border);
+      color: var(--danger-text);
+    }
+
+    .draft-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 0.6rem;
+      margin: 0.75rem 0;
+      font-size: 0.9rem;
+    }
+
+    table {
+      width: 100%;
+      border-collapse: collapse;
+      font-size: 0.86rem;
+    }
+    th, td {
+      text-align: left;
+      padding: 0.55rem 0.6rem;
+      border-bottom: 1px solid var(--border);
+    }
+    th {
+      background: #f8fafc;
+      font-weight: 600;
+      color: var(--muted);
+    }
+
+    .badge {
+      display: inline-block;
+      padding: 0.15rem 0.45rem;
+      border-radius: 3px;
+      font-size: 0.78rem;
+      font-weight: 600;
+    }
+    .badge-ok { background: var(--success-bg); color: var(--success-text); }
+    .badge-zero { background: var(--danger-bg); color: var(--danger-text); }
+    .badge-sent { background: #e0f2fe; color: #075985; }
+  </style>
+</head>
+<body>
+
+<header>
+  <h1>ClinicalRx Portal</h1>
+  <span>Database-Grounded Prescription Assistant • FastAPI + LangChain + Gemini</span>
+</header>
+
+<div class="container">
+  <!-- LEFT COLUMN: Search & Prescription Composer -->
+  <div>
+    <div class="card">
+      <h2>1. Quick Formulary Lookup</h2>
+      <label for="medSearch">Search Brand or Generic Name</label>
+      <input type="text" id="medSearch" placeholder="Type e.g. Augmentin, Paracetamol, Ventolin..." />
+      <select id="medDropdown" size="4"></select>
+      <p class="hint">Live view from local SQLite pharmacy inventory.</p>
+    </div>
+
+    <div class="card">
+      <h2>2. Natural-Language Prescription</h2>
+      <label for="patientName">Patient Full Name</label>
+      <input type="text" id="patientName" placeholder="e.g. Sarah Jenkins" value="Sarah Jenkins" />
+
+      <label for="rxPrompt">Clinical Prescription Instruction</label>
+      <textarea id="rxPrompt" rows="3" placeholder="e.g. Prescribe Augmentin 625mg, 1 tablet twice daily after food, quantity 14, starting tomorrow."></textarea>
+      <p class="hint">Try testing out-of-stock fallback with <strong>Augmentin 625mg</strong> or an unknown drug like <strong>Ozempic</strong>.</p>
+
+      <button id="analyzeBtn" onclick="analyzePrescription()">Analyze &amp; Prepare Prescription</button>
+
+      <!-- Structured Agent Draft Preview -->
+      <div id="draftContainer" class="draft-box">
+        <strong id="draftHeader"></strong>
+        <div class="draft-grid" id="draftDetails"></div>
+        <p id="draftNote" style="font-size: 0.88rem; margin-bottom: 0.85rem;"></p>
+        <button id="confirmBtn" class="btn-success" onclick="confirmPrescription()">Confirm &amp; Send to Pharmacy</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- RIGHT COLUMN: Live Inventory & Dispatched Prescriptions -->
+  <div>
+    <div class="card">
+      <h2>Live Pharmacy Inventory</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>ID</th>
+            <th>Brand</th>
+            <th>Generic</th>
+            <th>Strength</th>
+            <th>Stock</th>
+          </tr>
+        </thead>
+        <tbody id="inventoryTable"></tbody>
+      </table>
+    </div>
+
+    <div class="card">
+      <h2>Dispatched Prescriptions</h2>
+      <table>
+        <thead>
+          <tr>
+            <th>Rx #</th>
+            <th>Patient</th>
+            <th>Medicine</th>
+            <th>Qty</th>
+            <th>Start Date</th>
+            <th>Status</th>
+          </tr>
+        </thead>
+        <tbody id="prescriptionsTable"></tbody>
+      </table>
+    </div>
+  </div>
+</div>
+
+<script>
+  let currentDraft = null;
+
+  async function loadMedicines(query = "") {
+    const url = query ? `/api/medicines?q=${encodeURIComponent(query)}` : "/api/medicines";
+    const res = await fetch(url);
+    const data = await res.json();
+
+    // Populate dropdown
+    const dropdown = document.getElementById("medDropdown");
+    dropdown.innerHTML = "";
+    data.medicines.forEach(m => {
+      const opt = document.createElement("option");
+      opt.value = m.medicine_id;
+      opt.textContent = `[#${m.medicine_id}] ${m.brand_name} (${m.generic_name}) ${m.strength} ${m.form} — Stock: ${m.stock_available}`;
+      dropdown.appendChild(opt);
+    });
+
+    // Populate full table when unfiltered
+    if (!query) {
+      const tbody = document.getElementById("inventoryTable");
+      tbody.innerHTML = data.medicines.map(m => `
+        <tr>
+          <td>${m.medicine_id}</td>
+          <td><strong>${m.brand_name}</strong></td>
+          <td>${m.generic_name}</td>
+          <td>${m.strength} (${m.form})</td>
+          <td>
+            <span class="badge ${m.stock_available > 0 ? 'badge-ok' : 'badge-zero'}">
+              ${m.stock_available}
+            </span>
+          </td>
+        </tr>
+      `).join("");
+    }
+  }
+
+  async function loadPrescriptions() {
+    const res = await fetch("/api/prescriptions");
+    const data = await res.json();
+    const tbody = document.getElementById("prescriptionsTable");
+
+    if (data.prescriptions.length === 0) {
+      tbody.innerHTML = `<tr><td colspan="6" style="color:#64748b;">No prescriptions dispatched yet.</td></tr>`;
+      return;
+    }
+
+    tbody.innerHTML = data.prescriptions.map(p => `
+      <tr>
+        <td>#${p.prescription_id}</td>
+        <td>${p.patient_name}</td>
+        <td><strong>${p.brand_name}</strong> (${p.strength})<br><small>${p.dosage}</small></td>
+        <td>${p.quantity}</td>
+        <td>${p.start_date}</td>
+        <td><span class="badge badge-sent">${p.status}</span></td>
+      </tr>
+    `).join("");
+  }
+
+  async function analyzePrescription() {
+    const patient_name = document.getElementById("patientName").value.trim();
+    const instruction = document.getElementById("rxPrompt").value.trim();
+    if (!patient_name || !instruction) {
+      alert("Please enter both a patient name and prescription instruction.");
+      return;
+    }
+
+    const btn = document.getElementById("analyzeBtn");
+    btn.disabled = true;
+    btn.textContent = "Agent Verifying Inventory...";
+
+    try {
+      const res = await fetch("/api/prescriptions/analyze", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ patient_name, instruction })
+      });
+
+      if (!res.ok) {
+        const err = await res.json();
+        throw new Error(err.detail || "Analysis failed");
+      }
+
+      const draft = await res.json();
+      currentDraft = { ...draft, patient_name };
+      renderDraft(draft);
+    } catch (err) {
+      alert("Error: " + err.message);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "Analyze & Prepare Prescription";
+    }
+  }
+
+  function renderDraft(draft) {
+    const box = document.getElementById("draftContainer");
+    const header = document.getElementById("draftHeader");
+    const details = document.getElementById("draftDetails");
+    const note = document.getElementById("draftNote");
+    const confirmBtn = document.getElementById("confirmBtn");
+
+    box.style.display = "block";
+    box.className = "draft-box " + (draft.is_valid_in_db ? "draft-valid" : "draft-invalid");
+
+    if (draft.is_valid_in_db) {
+      header.textContent = "✓ Verified Database Match Ready for Dispatch";
+      details.innerHTML = `
+        <div><strong>Medicine:</strong> ${draft.matched_brand_and_generic}</div>
+        <div><strong>DB Medicine ID:</strong> #${draft.medicine_id}</div>
+        <div><strong>Dosage:</strong> ${draft.dosage_instructions}</div>
+        <div><strong>Quantity:</strong> ${draft.quantity}</div>
+        <div><strong>Start Date:</strong> ${draft.start_date}</div>
+      `;
+      confirmBtn.style.display = "inline-block";
+    } else {
+      header.textContent = "✕ Guardrail Blocked — Cannot Prescribe";
+      details.innerHTML = `
+        <div><strong>Parsed Quantity:</strong> ${draft.quantity}</div>
+        <div><strong>Target Start Date:</strong> ${draft.start_date}</div>
+      `;
+      confirmBtn.style.display = "none";
+    }
+
+    note.innerHTML = `<strong>Agent Note:</strong> ${draft.agent_note}`;
+  }
+
+  async function confirmPrescription() {
+    if (!currentDraft || !currentDraft.is_valid_in_db) return;
+
+    const btn = document.getElementById("confirmBtn");
+    btn.disabled = true;
+    btn.textContent = "Dispatching...";
+
+    try {
+      const res = await fetch("/api/prescriptions/confirm", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          patient_name: currentDraft.patient_name,
+          medicine_id: currentDraft.medicine_id,
+          dosage_instructions: currentDraft.dosage_instructions,
+          quantity: currentDraft.quantity,
+          start_date: currentDraft.start_date
+        })
+      });
+
+      if (!res.ok) {
+        const err = await res.json();
+        throw new Error(err.detail || "Dispatch failed");
+      }
+
+      document.getElementById("draftContainer").style.display = "none";
+      document.getElementById("rxPrompt").value = "";
+      currentDraft = null;
+
+      await loadMedicines();
+      await loadPrescriptions();
+    } catch (err) {
+      alert("Dispatch Error: " + err.message);
+    } finally {
+      btn.disabled = false;
+      btn.textContent = "Confirm & Send to Pharmacy";
+    }
+  }
+
+  document.getElementById("medSearch").addEventListener("input", (e) => {
+    loadMedicines(e.target.value);
+  });
+
+  // Initial load
+  loadMedicines();
+  loadPrescriptions();
+</script>
+</body>
+</html>
