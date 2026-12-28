@@ -1,20 +1,18 @@
-# Environment & secrets
 .env
 .env.*
 !.env.example
-
-# Python virtual environment & cache
 .venv/
 venv/
 __pycache__/
-*.py[cod]
-*$py.class
-*.egg-info/
-
-# Local SQLite database & editor files
-*.db
-*.sqlite
-*.sqlite3
+*.pyc
 .DS_Store
+*.db*
+*.duckdb*
+*.jsonl
+seen_urls.*
+sample-history.json
+target/
+logs/
+.user.yml
+dbt_packages/
 .vscode/
-.idea/

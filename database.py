@@ -1,8 +1,9 @@
+# © 2026 Dinesan Salimkumar. All rights reserved for original contributions.
 import sqlite3
 from datetime import datetime
 from typing import Any
 
-DB_PATH = "pharmacy.db"
+DB_PATH = "simulation.db"
 
 
 def get_connection() -> sqlite3.Connection:
@@ -30,12 +31,12 @@ def init_db() -> None:
     cursor.execute("""
         CREATE TABLE IF NOT EXISTS prescriptions (
             prescription_id INTEGER PRIMARY KEY AUTOINCREMENT,
-            patient_name TEXT NOT NULL,
+            token TEXT UNIQUE NOT NULL, patient_name TEXT NOT NULL,
             medicine_id INTEGER NOT NULL,
             dosage TEXT NOT NULL,
             quantity INTEGER NOT NULL CHECK(quantity > 0),
             start_date TEXT NOT NULL,
-            status TEXT NOT NULL DEFAULT 'SENT_TO_PHARMACY',
+            status TEXT NOT NULL DEFAULT 'SIMULATED',
             created_at TEXT NOT NULL,
             FOREIGN KEY (medicine_id) REFERENCES medicines (medicine_id)
         )
@@ -45,18 +46,10 @@ def init_db() -> None:
     count = cursor.execute("SELECT COUNT(*) FROM medicines").fetchone()[0]
     if count == 0:
         sample_medicines = [
-            # Out-of-stock brand + In-stock generic equivalent (for fallback demo)
-            ("Augmentin", "Amoxicillin / Clavulanic Acid", "625mg", "Tablet", 0),
-            ("Co-Amoxiclav Generic", "Amoxicillin / Clavulanic Acid", "625mg", "Tablet", 120),
-            # Standard in-stock brands & generics
-            ("Panadol", "Paracetamol", "500mg", "Tablet", 250),
-            ("Calpol", "Paracetamol", "250mg/5ml", "Oral Suspension", 40),
-            ("Brufen", "Ibuprofen", "400mg", "Tablet", 95),
-            ("Lipitor", "Atorvastatin", "20mg", "Tablet", 60),
-            ("Atorvastatin Generic", "Atorvastatin", "20mg", "Tablet", 180),
-            ("Losec", "Omeprazole", "20mg", "Capsule", 0),
-            ("Omeprazole Generic", "Omeprazole", "20mg", "Capsule", 140),
-            ("Ventolin", "Salbutamol", "100mcg", "Inhaler", 25),
+            ("DemoBlue", "Fixture A", "A1", "Pack", 12),
+            ("DemoGold", "Fixture B", "B1", "Pack", 0),
+            ("DemoMint", "Fixture C", "C1", "Pack", 5),
+            ("DemoRose", "Fixture D", "D1", "Pack", 18),
         ]
         cursor.executemany(
             """
@@ -119,6 +112,7 @@ def get_all_prescriptions() -> list[dict[str, Any]]:
 
 
 def create_prescription(
+    token: str,
     patient_name: str,
     medicine_id: int,
     dosage: str,
@@ -129,6 +123,9 @@ def create_prescription(
     cursor = conn.cursor()
 
     try:
+        cursor.execute("BEGIN IMMEDIATE")
+        if cursor.execute("select 1 from prescriptions where token=?", (token,)).fetchone():
+            raise ValueError("This draft has already been recorded.")
         # Deterministic stock check inside a transaction
         med = cursor.execute(
             "SELECT * FROM medicines WHERE medicine_id = ?", (medicine_id,)
@@ -157,10 +154,10 @@ def create_prescription(
         created_at = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
         cursor.execute(
             """
-            INSERT INTO prescriptions (patient_name, medicine_id, dosage, quantity, start_date, status, created_at)
-            VALUES (?, ?, ?, ?, ?, 'SENT_TO_PHARMACY', ?)
+            INSERT INTO prescriptions (token, patient_name, medicine_id, dosage, quantity, start_date, status, created_at)
+            VALUES (?, ?, ?, ?, ?, ?, 'SIMULATED', ?)
             """,
-            (patient_name.strip(), medicine_id, dosage.strip(), quantity, start_date.strip(), created_at),
+            (token, patient_name.strip(), medicine_id, dosage.strip(), quantity, start_date.strip(), created_at),
         )
         prescription_id = cursor.lastrowid
         conn.commit()
@@ -171,7 +168,7 @@ def create_prescription(
             "medicine": f"{med['brand_name']} ({med['generic_name']}) {med['strength']}",
             "quantity": quantity,
             "start_date": start_date,
-            "status": "SENT_TO_PHARMACY",
+            "status": "SIMULATED",
         }
     except Exception as exc:
         conn.rollback()

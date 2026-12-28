@@ -1,22 +1,49 @@
-# Database-Grounded Medicine Prescription Agent
+# ClinicalRx · Simulated inventory review
 
-A clinical pharmacy prescription assistant built with **FastAPI**, **SQLite**, **LangChain / LangGraph**, **Pydantic**, and a lightweight **HTML/CSS/JS** web interface (`static/index.html`). It grounds prescription drafting in live pharmacy inventory, handles out-of-stock generic substitutions, resolves relative dates, and deducts stock upon confirmation.
+**Dinesan Salimkumar** · [GitHub](https://github.com/Idineshs) · [LinkedIn](https://www.linkedin.com/in/idineshs/)
 
-## Architecture & Modules
+**Portfolio prototype under active development.** ClinicalRx lets a reviewer preview and confirm stock reservations for fictional medication brands. Use synthetic requests only.
 
-* **`main.py`** — FastAPI application entry point, lifespan database initialization, frontend route (`/`), inventory/prescription endpoints, and HTTP error handling (`400`, `429`, `503`, `500`).
-* **`agent.py`** — LangGraph ReAct agent and `lookup_pharmacy_inventory` tool enforcing database grounding, relative date resolution (`YYYY-MM-DD`), generic fallback logic, and structured `PrescriptionDraft` output.
-* **`database.py`** — SQLite initialization, seeding, inventory lookup, prescription creation, and stock deduction.
-* **`schemas.py`** — Pydantic models (`AnalyzeRequest`, `ConfirmPrescriptionRequest`, `PrescriptionDraft`) for request validation and structured agent output.
-* **`static/index.html`** — Clinical web UI for searching stock, analyzing prescription instructions, reviewing verified drafts, and dispatching prescriptions.
+Two operators each request eight packs when only twelve remain. Both previews can pass. The first confirmation leaves four packs, so the second must fail. This local FastAPI demo tests that distinction between preview and confirmation.
 
-## Current Setup & Running Locally
+![Fictional inventory and local reservation history](demo.png)
 
-1. **Create and activate a virtual environment, then install dependencies:**
-   ```bash
-   python -m venv .venv
-   source .venv/bin/activate
-   pip install fastapi uvicorn python-dotenv pydantic langchain langchain-google-genai langgraph
+```mermaid
+flowchart LR
+  A[Fictional request] --> B[Local parser or optional Gemini]
+  B --> C[Check exact demo brand and stock]
+  C --> D[Review draft]
+  D --> E[Single use confirmation]
+  E --> F[SQLite write transaction] --> G[Simulation history]
+```
 
+## Walkthrough
 
-   Builder Note & Privacy Disclaimer: Built by Dinesh—a Data Engineer who started out in System Administration and learns new technologies hands-on out of genuine curiosity, experimenting with agentic workflows alongside Claude and Gemini. This repository is a local Proof of Concept (PoC) intended strictly for testing with synthetic/fictional data. Never record real customer Personally Identifiable Information (PII), policy numbers, or confidential company details using public API endpoints.
+After setup run `python -m uvicorn main:app --host 127.0.0.1`. Open http://127.0.0.1:8000 and review **Reserve DemoBlue quantity 2**. Confirm once. On a fresh database the balance drops from 12 to 10. Try DemoGold to see an out-of-stock rejection. Explore the endpoints at /docs.
+
+The default local grammar is **Reserve BRAND quantity N** with 1–99 packs. Optional Gemini mode extracts a fictional brand and quantity from text. Copy `.env.example` to `.env` and set the Google API key and a model supporting structured JSON. Selecting Gemini sends input to Google. Review extracted values before confirming.
+
+[Confirmation](main.py) consumes a five-minute draft. The [database transaction](database.py) rechecks stock under a write lock and inserts history together with the deduction. A rejected request needs a fresh preview. [Tests](test_api.py) cover replay, stale inventory, rejected requests and expiry.
+
+## Scope
+
+This revision uses invented stock, replaces the original agent loop with a constrained parser and optional model extraction, and records only local simulations. No clinical advice, dosing, substitutions, prescription issuance or pharmacy transmission. Never enter real patient data. Run a single local worker. Drafts live in memory and confirmed records persist in simulation.db. There is no authentication or multi-user isolation.
+
+## Setup on macOS or Linux
+
+Use Python 3.12 in this directory. These checks run without external service credentials.
+
+```bash
+python3 -m venv .venv
+source .venv/bin/activate
+python -m pip install -r requirements.txt
+python -m unittest -v
+```
+
+## Future work
+
+Potential next steps include persistent review drafts and a clearer reservation history.
+
+## Authorship
+
+© 2026 Dinesan Salimkumar. All rights reserved for original contributions. Please credit the author and do not present this project as your own. ChatGPT assisted with this portfolio revision, implementation and testing. Third-party materials retain their own terms.

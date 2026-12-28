@@ -1,91 +1,84 @@
-import traceback
+# © 2026 Dinesan Salimkumar. All rights reserved for original contributions.
 from contextlib import asynccontextmanager
-
+from datetime import date
+from secrets import token_urlsafe
+from time import monotonic
+from threading import Lock
 from dotenv import load_dotenv
 from fastapi import FastAPI, HTTPException
 from fastapi.responses import FileResponse
+from pydantic import BaseModel, Field
+import database as db
+from agent import parse, match
 
-load_dotenv(override=True)
+load_dotenv()
+pending = {}
+lock = Lock()
 
-from agent import analyze_prescription_instruction
-from database import (
-    create_prescription,
-    get_all_medicines,
-    get_all_prescriptions,
-    init_db,
-    search_medicines,
-)
-from schemas import (
-    AnalyzeRequest,
-    ConfirmPrescriptionRequest,
-    PrescriptionDraft,
-)
+
+class Analyze(BaseModel):
+    instruction: str = Field(min_length=3, max_length=180)
+    use_ai: bool = False
+
+
+class Confirm(BaseModel, extra="forbid"):
+    token: str
 
 
 @asynccontextmanager
-async def lifespan(app: FastAPI):
-    init_db()
+async def lifespan(app):
+    db.init_db()
     yield
 
 
-app = FastAPI(
-    title="Database-Grounded Medicine Prescription Agent",
-    version="1.0.0",
-    lifespan=lifespan,
-)
+app = FastAPI(title="ClinicalRx • Inventory simulation", lifespan=lifespan)
 
 
 @app.get("/")
-def serve_frontend():
+def home():
     return FileResponse("static/index.html")
 
 
 @app.get("/api/medicines")
-def list_medicines(q: str | None = None):
-    if q and q.strip():
-        return {"medicines": search_medicines(q)}
-    return {"medicines": get_all_medicines()}
+def inventory(q: str = ""):
+    return {"medicines": db.search_medicines(q) if q else db.get_all_medicines()}
 
 
 @app.get("/api/prescriptions")
-def list_prescriptions():
-    return {"prescriptions": get_all_prescriptions()}
+def history():
+    return {"prescriptions": db.get_all_prescriptions()}
 
 
-@app.post("/api/prescriptions/analyze", response_model=PrescriptionDraft)
-def analyze_prescription(payload: AnalyzeRequest):
+@app.post("/api/prescriptions/analyze")
+def analyze(data: Analyze):
     try:
-        return analyze_prescription_instruction(
-            patient_name=payload.patient_name,
-            instruction=payload.instruction,
-        )
-    except Exception as exc:
-        traceback.print_exc()
-        err_text = str(exc)
-        if "503" in err_text or "UNAVAILABLE" in err_text:
-            raise HTTPException(
-                status_code=503,
-                detail="Gemini is temporarily experiencing high demand. Please try again in a few seconds.",
-            )
-        raise HTTPException(status_code=500, detail=err_text)
+        req = parse(data.instruction, data.use_ai)
+    except Exception:
+        raise HTTPException(422, "Check the request format or optional Gemini settings.") from None
+    try:
+        med = match(data.instruction, req)
+    except ValueError as exc:
+        raise HTTPException(409, str(exc)) from None
+    token = token_urlsafe()
+    with lock:
+        now = monotonic()
+        for old in list(pending):
+            if pending[old][0] < now:
+                pending.pop(old)
+        if len(pending) >= 200:
+            raise HTTPException(429, "Too many pending requests.")
+        pending[token] = now + 300, med["medicine_id"], req.quantity
+    return dict(token=token, brand=med["brand_name"], quantity=req.quantity)
 
 
 @app.post("/api/prescriptions/confirm")
-def confirm_prescription(payload: ConfirmPrescriptionRequest):
+def confirm(data: Confirm):
+    with lock:
+        row = pending.pop(data.token, None)
+    if not row or row[0] < monotonic():
+        raise HTTPException(409, "Draft expired or already used.")
     try:
-        record = create_prescription(
-            patient_name=payload.patient_name,
-            medicine_id=payload.medicine_id,
-            dosage=payload.dosage_instructions,
-            quantity=payload.quantity,
-            start_date=payload.start_date,
-        )
-        return {
-            "message": "Prescription dispatched to pharmacy.",
-            "prescription": record,
-        }
+        return db.create_prescription(data.token, "DEMO", row[1], "Inventory only",
+                                      row[2], date.today().isoformat())
     except ValueError as exc:
-        raise HTTPException(status_code=400, detail=str(exc))
-    except Exception as exc:
-        traceback.print_exc()
-        raise HTTPException(status_code=500, detail=str(exc))
+        raise HTTPException(409, str(exc)) from None
